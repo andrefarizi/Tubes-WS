@@ -230,10 +230,8 @@
     </div>
   </div>
 
-  <!-- Google Maps API -->
-  <script src="https://maps.googleapis.com/maps/api/js?key={{ config('maps.google_api_key') }}&callback=initMap&libraries=places,geometry" async defer></script>
-
   <script>
+    // Define all variables and functions BEFORE loading Google Maps API
     let map;
     let markers = [];
     let allShowrooms = [];
@@ -266,7 +264,8 @@
       return brandLogos['default'];
     }
 
-    function initMap() {
+    // Define initMap as a global function for Google Maps callback
+    window.initMap = function() {
       // Default center (Medan)
       const medanCenter = { lat: 3.5952, lng: 98.6722 };
       
@@ -748,6 +747,9 @@
       }
     }
   </script>
+
+  <!-- Load Google Maps API after initMap is defined -->
+  <script src="https://maps.googleapis.com/maps/api/js?key={{ config('maps.google_api_key') }}&callback=initMap&libraries=places,geometry" async defer></script>
 
 </body>
 </html>
