@@ -77,6 +77,17 @@
       background: #DC2626;
       border-radius: 10px;
     }
+
+    @keyframes slideDown {
+      from {
+        transform: translate(-50%, -100px);
+        opacity: 0;
+      }
+      to {
+        transform: translate(-50%, 0);
+        opacity: 1;
+      }
+    }
   </style>
 </head>
 
@@ -680,32 +691,60 @@
     });
 
     function findAndShowNearest() {
-      // Find nearest showroom
-      const nearest = filteredShowrooms.reduce((prev, curr) => {
-        return (curr.distance || Infinity) < (prev.distance || Infinity) ? curr : prev;
-      });
+      // Sort all showrooms by distance (nearest to farthest)
+      filteredShowrooms.sort((a, b) => (a.distance || Infinity) - (b.distance || Infinity));
+      
+      // Update list to show sorted showrooms
+      updateShowroomList(filteredShowrooms);
+      
+      // Activate nearest sort button
+      document.querySelectorAll('.filter-chip').forEach(btn => btn.classList.remove('active'));
+      document.getElementById('sortNearest').classList.add('active');
+      
+      // Find nearest showroom (first in sorted array)
+      const nearest = filteredShowrooms[0];
 
       if (nearest && nearest.coordinates) {
+        // Center map on nearest showroom
         map.setCenter(nearest.coordinates);
-        map.setZoom(16);
+        map.setZoom(14);
         
-        // Open info window
+        // Open info window for nearest
         const index = allShowrooms.findIndex(s => s.nama?.value === nearest.nama?.value);
         if (index !== -1) {
           infoWindows[index].open(map, markers[index]);
         }
 
-        // Scroll to card in list
+        // Highlight first card (nearest)
         const listDiv = document.getElementById('showroomList');
-        const nearestIndex = filteredShowrooms.findIndex(s => s.nama?.value === nearest.nama?.value);
-        if (nearestIndex !== -1) {
-          const cards = listDiv.children;
-          cards[nearestIndex].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-          cards[nearestIndex].classList.add('ring-4', 'ring-green-500');
+        if (listDiv.children.length > 0) {
+          listDiv.children[0].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          listDiv.children[0].classList.add('ring-4', 'ring-green-500');
           setTimeout(() => {
-            cards[nearestIndex].classList.remove('ring-4', 'ring-green-500');
-          }, 2000);
+            listDiv.children[0].classList.remove('ring-4', 'ring-green-500');
+          }, 3000);
         }
+        
+        // Show notification
+        const nearestDistance = nearest.distance ? nearest.distance.toFixed(2) : '?';
+        const notification = document.createElement('div');
+        notification.innerHTML = `
+          <div style="position: fixed; top: 100px; left: 50%; transform: translateX(-50%); z-index: 9999; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; padding: 16px 24px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); font-family: 'Poppins', sans-serif; animation: slideDown 0.3s ease-out;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <i class="fas fa-check-circle" style="font-size: 24px;"></i>
+              <div>
+                <div style="font-weight: 700; font-size: 16px;">Showroom Diurutkan!</div>
+                <div style="font-size: 13px; opacity: 0.9;">Terdekat: ${nearestDistance} km • Total: ${filteredShowrooms.length} showroom</div>
+              </div>
+            </div>
+          </div>
+        `;
+        document.body.appendChild(notification);
+        setTimeout(() => {
+          notification.style.transition = 'opacity 0.3s';
+          notification.style.opacity = '0';
+          setTimeout(() => notification.remove(), 300);
+        }, 3000);
       }
     }
   </script>

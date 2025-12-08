@@ -212,10 +212,10 @@ HONDA AHMAD YANI, 3.595xxx, 98.672xxx"></textarea>
             <p>Check koordinat yang sudah ada di database</p>
             
             <button onclick="showExisting()">Lihat Database Koordinat</button>
-            <button class="secondary" onclick="testAllCoordinates()">🧪 Test Semua Koordinat</button>
+            <button class="secondary" onclick="testAllCoordinates()"> Test Semua Koordinat</button>
             
             <div id="existingResult" style="display: none;">
-                <h3>📊 Database Koordinat Saat Ini:</h3>
+                <h3> Database Koordinat Saat Ini:</h3>
                 <div id="existingTable"></div>
             </div>
         </div>
@@ -448,7 +448,7 @@ CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
             
             document.getElementById('existingResult').style.display = 'block';
             document.getElementById('existingTable').innerHTML = `
-                <h3>🧪 Test Results:</h3>
+                <h3> Test Results:</h3>
                 ${tableHtml}
                 <p style="color: #10b981; margin-top: 15px;">
                     ✅ ${results.filter(r => r.valid && r.inMedan).length} koordinat valid di area Medan<br>
