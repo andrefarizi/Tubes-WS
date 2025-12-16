@@ -513,10 +513,16 @@
 
       marker.addListener('click', () => {
         // Close all other info windows
-        infoWindows.forEach(iw => iw.close());
+        allShowrooms.forEach(s => {
+          if (s.infoWindow) s.infoWindow.close();
+        });
         infoWindow.open(map, marker);
       });
 
+      // Store marker and infoWindow in showroom object
+      showroom.marker = marker;
+      showroom.infoWindow = infoWindow;
+      
       markers.push(marker);
       infoWindows.push(infoWindow);
     }
@@ -546,10 +552,16 @@
         const card = document.createElement('div');
         card.className = 'showroom-card bg-white border-2 border-gray-200 rounded-xl p-4 hover:border-red-400';
         card.onclick = () => {
-          map.setCenter(showroom.coordinates);
-          map.setZoom(16);
-          // Open info window
-          infoWindows[index].open(map, markers[index]);
+          if (showroom.marker && showroom.infoWindow) {
+            map.setCenter(showroom.coordinates);
+            map.setZoom(16);
+            // Close all other info windows first
+            allShowrooms.forEach(s => {
+              if (s.infoWindow) s.infoWindow.close();
+            });
+            // Open the correct info window for this specific showroom
+            showroom.infoWindow.open(map, showroom.marker);
+          }
         };
 
         card.innerHTML = `
@@ -608,14 +620,15 @@
 
     function updateMapMarkers(showrooms) {
       // Hide all markers
-      markers.forEach(marker => marker.setVisible(false));
-      infoWindows.forEach(iw => iw.close());
+      allShowrooms.forEach(s => {
+        if (s.marker) s.marker.setVisible(false);
+        if (s.infoWindow) s.infoWindow.close();
+      });
 
       // Show only filtered markers
       showrooms.forEach((showroom) => {
-        const index = allShowrooms.findIndex(s => s.nama?.value === showroom.nama?.value);
-        if (index !== -1 && markers[index]) {
-          markers[index].setVisible(true);
+        if (showroom.marker) {
+          showroom.marker.setVisible(true);
         }
       });
 
@@ -709,9 +722,12 @@
         map.setZoom(14);
         
         // Open info window for nearest
-        const index = allShowrooms.findIndex(s => s.nama?.value === nearest.nama?.value);
-        if (index !== -1) {
-          infoWindows[index].open(map, markers[index]);
+        if (nearest.marker && nearest.infoWindow) {
+          // Close all others first
+          allShowrooms.forEach(s => {
+            if (s.infoWindow) s.infoWindow.close();
+          });
+          nearest.infoWindow.open(map, nearest.marker);
         }
 
         // Highlight first card (nearest)
