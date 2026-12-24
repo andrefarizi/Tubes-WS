@@ -198,16 +198,15 @@
 
     <!-- ERROR -->
     <div id="errorContent" class="hidden text-center py-20">
-      <i class="fas fa-exclamation-triangle text-6xl text-red-400 mb-4"></i>
-      <p class="text-red-600 text-2xl font-semibold mb-2">Showroom Tidak Ditemukan</p>
-      <p class="text-gray-600 mb-6">Data showroom tidak dapat dimuat</p>
+      <p class="text-red-600 text-2xl font-semibold mb-2">Showroom Tidak Dapat Dimuat</p>
+      <p id="errorText" class="text-gray-600 mb-6">Data showroom tidak dapat dimuat</p>
       <a href="{{ url('/') }}" class="inline-block px-6 py-3 bg-red-600 text-white font-bold rounded-xl hover:bg-red-700 transition-all">
         <i class="fas fa-arrow-left mr-2"></i>
         Kembali ke Daftar
       </a>
     </div>
 
-    <!-- GOOGLE MAPS SECTION -->
+    <!-- MAPS SECTION -->
     <div id="mapsSection" class="hidden mt-12">
       <div class="bg-white rounded-3xl shadow-2xl overflow-hidden p-8">
         
@@ -218,7 +217,7 @@
             Lokasi & Rute
           </h2>
           <button id="openGoogleMaps" class="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white font-bold rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all shadow-lg">
-            <i class="fab fa-google"></i>
+            <i class="fas fa-map-marked-alt"></i>
             <span>Buka di Google Maps</span>
           </button>
         </div>
@@ -287,206 +286,92 @@
 
   </main>
 
-  <!-- Google Maps API -->
-  <script src="https://maps.googleapis.com/maps/api/js?key={{ config('maps.google_api_key') }}&callback=initMap&libraries=places" async defer></script>
-
+  @include('partials.map-scripts')
   <script>
     let map;
-    let directionsService;
-    let directionsRenderer;
-    let showroomLocation;
-    let currentShowroomData = {};
+    let originMarker = null;
+    let showroomLocation = null;
+    let locationReady = null; // promise pencarian titik showroom
 
-    function initMap() {
-      // Default center (Medan)
-      const medanCenter = { lat: 3.5952, lng: 98.6722 };
-      
-      map = new google.maps.Map(document.getElementById('map'), {
-        zoom: 13,
-        center: medanCenter,
-        mapTypeControl: true,
-        streetViewControl: true,
-        fullscreenControl: true,
-        styles: [
-          {
-            featureType: "poi",
-            elementType: "labels",
-            stylers: [{ visibility: "off" }]
-          }
-        ]
-      });
-
-      directionsService = new google.maps.DirectionsService();
-      directionsRenderer = new google.maps.DirectionsRenderer({
-        map: map,
-        suppressMarkers: false,
-        polylineOptions: {
-          strokeColor: '#DC2626',
-          strokeWeight: 5
-        }
-      });
-    }
-
-    function setupGoogleMaps(data) {
-      if (!map) {
-        console.warn('Map belum siap');
-        return;
-      }
-
-      const alamat = data.alamat?.value || '';
+    async function setupShowroomMap(data) {
+      const alamat = (data.alamat?.value || '').trim();
       const lokasi = data.lokasi?.value || '';
       const nama = data.nama?.value || '';
-      
-      // Geocode alamat untuk mendapat koordinat
-      const geocoder = new google.maps.Geocoder();
-      const fullAddress = `${alamat}, ${lokasi}, Sumatera Utara, Indonesia`;
-      
-      geocoder.geocode({ address: fullAddress }, (results, status) => {
-        if (status === 'OK' && results[0]) {
-          showroomLocation = results[0].geometry.location;
-          
-          // Create custom marker untuk showroom
-          const marker = new google.maps.Marker({
-            position: showroomLocation,
-            map: map,
-            title: nama,
-            animation: google.maps.Animation.DROP,
-            icon: {
-              url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png',
-              scaledSize: new google.maps.Size(50, 50)
-            }
-          });
 
-          // Info window untuk marker
-          const infoWindow = new google.maps.InfoWindow({
-            content: `
-              <div style="padding: 10px; max-width: 250px;">
-                <h3 style="font-weight: bold; color: #DC2626; margin-bottom: 8px;">${nama}</h3>
-                <p style="color: #374151; margin-bottom: 5px;"><i class="fas fa-map-marker-alt"></i> ${lokasi}</p>
-                <p style="color: #6B7280; font-size: 14px;">${alamat}</p>
-              </div>
-            `
-          });
+      // Tampilkan section dulu agar peta punya ukuran saat dibuat
+      document.getElementById('mapsSection').classList.remove('hidden');
+      map = WheelTrack.createMap(document.getElementById('map'));
 
-          marker.addListener('click', () => {
-            infoWindow.open(map, marker);
-          });
-
-          // Center map ke showroom dengan smooth animation
-          map.setCenter(showroomLocation);
-          map.setZoom(16);
-
-          // Setup tombol buka Google Maps
-          document.getElementById('openGoogleMaps').onclick = () => {
-            const url = `https://www.google.com/maps/search/?api=1&query=${showroomLocation.lat()},${showroomLocation.lng()}`;
-            window.open(url, '_blank');
-          };
-
-          // Show maps section
-          document.getElementById('mapsSection').classList.remove('hidden');
-          
-        } else {
-          console.warn('Geocoding gagal:', status);
-          // Fallback: tetap tampilkan map centered di Medan
-          document.getElementById('mapsSection').classList.remove('hidden');
-        }
-      });
-    }
-
-    function calculateRoute(origin, originName = '') {
-      if (!showroomLocation) {
-        alert('⚠️ Lokasi showroom belum tersedia. Mohon tunggu sebentar.');
+      try {
+        locationReady = WheelTrack.geocode({ nama, alamat, lokasi });
+        showroomLocation = await locationReady;
+      } catch (error) {
+        console.warn('Titik showroom tidak ditemukan:', error.message);
+        document.getElementById('mapsSection').classList.add('hidden');
         return;
       }
 
-      // Show loading di route info
-      document.getElementById('routeInfo').style.display = 'grid';
-      document.getElementById('distance').innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-      document.getElementById('duration').innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-      document.getElementById('via').innerHTML = '<i class="fas fa-spinner fa-spin"></i>';
-
-      const request = {
-        origin: origin,
-        destination: showroomLocation,
-        travelMode: google.maps.TravelMode.DRIVING,
-        unitSystem: google.maps.UnitSystem.METRIC,
-        avoidHighways: false,
-        avoidTolls: false
-      };
-
-      directionsService.route(request, (result, status) => {
-        if (status === 'OK') {
-          directionsRenderer.setDirections(result);
-          
-          const route = result.routes[0].legs[0];
-          document.getElementById('distance').textContent = route.distance.text;
-          document.getElementById('duration').textContent = route.duration.text;
-          
-          // Extract nama lokasi awal yang lebih readable
-          const startAddr = originName || route.start_address.split(',')[0];
-          document.getElementById('via').textContent = startAddr;
-          
-        } else {
-          alert('❌ Gagal menghitung rute: ' + status + '\n\nCoba lagi dalam beberapa saat.');
-          document.getElementById('routeInfo').style.display = 'none';
-        }
+      const { escapeHtml } = WheelTrack;
+      const marker = map.addMarker({
+        ...showroomLocation, title: nama, size: 32,
+        popup: `
+          <div style="padding: 6px; max-width: 250px;">
+            <h3 style="font-weight: bold; color: #DC2626; margin-bottom: 8px;">${escapeHtml(nama)}</h3>
+            <p style="color: #374151; margin: 0 0 5px;"><i class="fas fa-map-marker-alt"></i> ${escapeHtml(lokasi)}</p>
+            <p style="color: #6B7280; margin: 0; font-size: 14px;">${escapeHtml(alamat)}</p>
+          </div>`,
       });
+      map.setView(showroomLocation, 16);
+      map.openPopup(marker);
+    }
+
+    async function calculateRoute(origin, originName) {
+      const spinner = '<i class="fas fa-spinner fa-spin"></i>';
+      document.getElementById('routeInfo').style.display = 'grid';
+      document.getElementById('distance').innerHTML = spinner;
+      document.getElementById('duration').innerHTML = spinner;
+      document.getElementById('via').textContent = originName;
+
+      try {
+        // Tombol bisa diklik sebelum titik showroom selesai dicari
+        const route = await WheelTrack.getRoute(origin, await locationReady);
+
+        map.closePopup();
+        map.removeMarker(originMarker);
+        originMarker = map.addMarker({ ...origin, title: originName, color: '#059669', popup: WheelTrack.escapeHtml(originName) });
+        map.drawRoute(route.path);
+
+        document.getElementById('distance').textContent = (route.distance / 1000).toFixed(1).replace('.', ',') + ' km';
+        document.getElementById('duration').textContent = WheelTrack.formatDuration(route.duration);
+      } catch (error) {
+        console.error('Route error:', error);
+        document.getElementById('routeInfo').style.display = 'none';
+        alert('Gagal menghitung rute: ' + error.message);
+      }
     }
 
     // Event listeners untuk tombol rute
     document.getElementById('routeFromUSU').addEventListener('click', () => {
-      // Koordinat USU Medan yang akurat - Gerbang Utama
-      // Lokasi: Gerbang Utama Universitas Sumatera Utara, Jl. Dr. T. Mansur, Padang Bulan
-      // Verifikasi: https://www.google.com/maps?q=3.5672804,98.6538982
-      const usuLocation = { lat: 3.5672804, lng: 98.6538982 };
-      calculateRoute(usuLocation, 'Universitas Sumatera Utara (Gerbang Utama)');
+      calculateRoute(WheelTrack.USU, 'Universitas Sumatera Utara (Gerbang Utama)');
     });
 
-    document.getElementById('routeFromCurrent').addEventListener('click', () => {
-      if (navigator.geolocation) {
-        // Show loading indicator
-        const btn = document.getElementById('routeFromCurrent');
-        const originalText = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin text-xl"></i><span>Mendapatkan lokasi...</span>';
-        btn.disabled = true;
-
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            const currentLocation = {
-              lat: position.coords.latitude,
-              lng: position.coords.longitude
-            };
-            calculateRoute(currentLocation, 'Lokasi Anda');
-            
-            // Restore button
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-          },
-          (error) => {
-            btn.innerHTML = originalText;
-            btn.disabled = false;
-            
-            let errorMsg = 'Gagal mendapatkan lokasi Anda.';
-            if (error.code === 1) {
-              errorMsg = '⚠️ Akses lokasi ditolak.\n\nMohon izinkan akses lokasi di browser Anda.';
-            } else if (error.code === 2) {
-              errorMsg = '⚠️ Lokasi tidak tersedia.\n\nPastikan GPS/Location Services aktif.';
-            } else if (error.code === 3) {
-              errorMsg = '⚠️ Timeout mendapatkan lokasi.\n\nCoba lagi.';
-            }
-            
-            alert(errorMsg);
-            console.error('Geolocation error:', error);
-          },
-          {
-            enableHighAccuracy: true,
-            timeout: 10000,
-            maximumAge: 0
-          }
-        );
-      } else {
-        alert('❌ Browser Anda tidak mendukung Geolocation.\n\nGunakan browser modern seperti Chrome, Firefox, atau Edge.');
+    document.getElementById('routeFromCurrent').addEventListener('click', async () => {
+      const btn = document.getElementById('routeFromCurrent');
+      const originalText = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin text-xl"></i><span>Mendapatkan lokasi...</span>';
+      btn.disabled = true;
+      try {
+        calculateRoute(await WheelTrack.getUserLocation(), 'Lokasi Anda');
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        btn.innerHTML = originalText;
+        btn.disabled = false;
       }
+    });
+
+    document.getElementById('openGoogleMaps').addEventListener('click', () => {
+      if (showroomLocation) window.open(WheelTrack.googleMapsLink(showroomLocation), '_blank', 'noopener');
     });
 
     document.addEventListener('DOMContentLoaded', function() {
@@ -494,7 +379,7 @@
       const showroomName = urlParams.get('nama');
 
       if (!showroomName) {
-        showError();
+        showError('Nama showroom tidak ada di alamat halaman');
         return;
       }
 
@@ -519,14 +404,11 @@
 
       } catch (error) {
         console.error('Error:', error);
-        showError();
+        showError(error.message);
       }
     }
 
 function displayShowroomDetail(data) {
-    // Store data globally untuk Google Maps
-    currentShowroomData = data;
-    
     const nama = data.nama?.value || 'Nama tidak tersedia';
     const merek = data.merek?.value || '-';
     const lokasi = data.lokasi?.value || '-';
@@ -623,11 +505,12 @@ function displayShowroomDetail(data) {
     // Set Maps link
     document.getElementById('mapsLink').href = `{{ url('/maps/showroom') }}?nama=${encodeURIComponent(nama)}`;
     
-    // Setup Google Maps dengan data showroom
-    setupGoogleMaps(data);
+    // Setup peta showroom
+    setupShowroomMap(data);
 }
 
-    function showError() {
+    function showError(message) {
+      document.getElementById('errorText').textContent = message;
       document.getElementById('loading').classList.add('hidden');
       document.getElementById('errorContent').classList.remove('hidden');
     }

@@ -1,5 +1,15 @@
 # Setup Google Maps API untuk WheelTrack
 
+## Menjalankan aplikasi
+
+Lewat Laragon: http://tubes-ws.test (otomatis pindah ke HTTPS agar GPS berfungsi; SSL Laragon harus aktif). Fuseki tetap harus menyala.
+
+Klik dua kali `jalankan.bat`. Skrip ini menyalakan Apache Jena Fuseki (data semantik), membuka Protege dengan `public/showroom.ttl`, lalu menjalankan Laravel di http://localhost:8000. Bila folder Fuseki/Protege dipindah, ubah `FUSEKI_DIR` / `PROTEGE_DIR` di awal file.
+
+- **Tampilan peta**: Maps JavaScript API. Bila key ditolak, aplikasi otomatis memakai peta cadangan OpenStreetMap.
+- **Koordinat**: Geocoding API lewat server, disimpan di cache 30 hari. Hapus dengan `php artisan cache:clear`.
+- **Rute**: Routes API lewat server, cadangannya OSRM.
+
 ## ⚠️ PENTING: Setup API Key
 
 API Key Google Maps harus disimpan di file `.env` (TIDAK DI-COMMIT ke GitHub):
@@ -73,15 +83,11 @@ Aktifkan API berikut:
    - Cari: "Geocoding API"
    - Klik "ENABLE"
 
-3. **Directions API**
+3. **Routes API**
    - Menu: APIs & Services > Library
-   - Cari: "Directions API"
+   - Cari: "Routes API"
    - Klik "ENABLE"
 
-4. **Places API**
-   - Menu: APIs & Services > Library
-   - Cari: "Places API"
-   - Klik "ENABLE"
 
 ### 4. Buat API Key
 - Menu: APIs & Services > Credentials
@@ -100,8 +106,7 @@ Aktifkan API berikut:
   - Centang:
     - Maps JavaScript API
     - Geocoding API
-    - Directions API
-    - Places API
+    - Routes API
 - Klik "SAVE"
 
 ### 6. Update API Key di .env
@@ -142,18 +147,17 @@ Semua file ini sudah otomatis menggunakan API key dari `.env`:
 
 **Penyebab:**
 - API key tidak valid
-- API belum di-enable (Maps JavaScript API, Geocoding API, Directions API, Places API)
+- API belum di-enable (Maps JavaScript API, Geocoding API, Routes API)
 - Billing belum aktif di Google Cloud
 
 **Solusi:**
 1. Buka https://console.cloud.google.com/
 2. Pilih project Anda
 3. Menu: **APIs & Services > Enabled APIs & services**
-4. Pastikan ke-4 API ini sudah enabled:
+4. Pastikan ke-3 API ini sudah enabled:
    - ✅ Maps JavaScript API
    - ✅ Geocoding API
-   - ✅ Directions API
-   - ✅ Places API
+   - ✅ Routes API
 5. Menu: **Billing** → Aktifkan (perlu kartu kredit)
 6. Generate API key baru jika perlu
 
@@ -219,8 +223,7 @@ GOOGLE_MAPS_API_KEY=YOUR_API_KEY_HERE
 ### Free Tier (Per Bulan):
 - **Maps JavaScript API**: $200 kredit gratis
 - **Geocoding API**: 40,000 requests gratis
-- **Directions API**: 40,000 requests gratis
-- **Places API**: $200 kredit gratis
+- **Routes API**: lihat kuota terbaru di https://mapsplatform.google.com/pricing/
 
 ### Tips Hemat Quota:
 1. Enable billing tapi set budget alerts

@@ -131,20 +131,12 @@ URL: google.com/maps/@3.5909601,98.6484569,17z
 
 ### Step 3: Tambahkan ke Code
 
-Edit file: `resources/views/maps-detail.blade.php`
+Edit file: `config/maps.php`, lalu jalankan `php artisan config:clear`
 
-```javascript
-function getKnownShowroomCoordinates(namaShowroom) {
-  const coordinates = {
-    'TOYOTA DELTAMAS BALAI KOTA': { lat: 3.5909601, lng: 98.6484569 },
-    'ASTRA DAIHATSU MEDAN': { lat: 3.590960, lng: 98.648457 },
-    
-    // ← TAMBAHKAN DI SINI
-    'NAMA SHOWROOM BARU': { lat: 3.xxxxxx, lng: 98.xxxxxx },
-    
-  };
-  return coordinates[namaShowroom] || null;
-}
+```php
+'known_coordinates' => [
+    'NAMA SHOWROOM' => ['lat' => 3.5921374, 'lng' => 98.6765372],
+],
 ```
 
 ### Step 4: Test
@@ -171,7 +163,7 @@ function getKnownShowroomCoordinates(namaShowroom) {
 ```
 Load Showroom
     ↓
-Cek getKnownShowroomCoordinates()
+Cek known_coordinates (config/maps.php)
     ↓
 Ada? → Ya → Gunakan koordinat manual ✅
     ↓ Tidak
@@ -316,6 +308,6 @@ service.getDetails({
 | **Koordinat USU** | Manual verified (3.5672804, 98.6538982) - Gerbang Utama | ✅ 100% Akurat |
 | **Koordinat Showroom** | Manual Database → Geocoding → Fallback | ⚠️ 80-90% Akurat |
 | **Google Maps Link** | Generated dari koordinat | ✅ Berfungsi |
-| **Rute/Directions** | Google Directions API | ✅ Real-time traffic |
+| **Rute/Directions** | Google Routes API | ✅ Tanpa data lalu lintas |
 
 **Untuk akurasi 100%:** Verifikasi manual semua koordinat showroom dan masukkan ke database.

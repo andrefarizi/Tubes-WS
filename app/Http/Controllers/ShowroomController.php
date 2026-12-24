@@ -59,7 +59,7 @@ class ShowroomController extends Controller
         ])->get($endpoint, ['query' => $query]);
 
         if ($response->failed()) {
-            return response()->json(['error' => 'Gagal mengambil lokasi']);
+            return response()->json(['error' => 'Gagal mengambil lokasi'], 502);
         }
 
         $results = $response->json();
@@ -88,6 +88,13 @@ public function search(Request $request)
     // buang selain huruf/angka/spasi/tanda minus, lalu rapikan spasi
     $keyword      = preg_replace('/[^a-z0-9\s\-]/', ' ', $keywordLeet);
     $keyword      = preg_replace('/\s+/', ' ', trim($keyword));
+
+    // simpan pola tiap kata: huruf yang akan dikompres boleh berulang di data,
+    // supaya "tinggi" / "official" tetap cocok (tingi -> ting+i)
+    $polaKata = [];
+    foreach (explode(' ', $keyword) as $kata) {
+        $polaKata[preg_replace('/([a-z])\1+/', '$1', $kata)] = preg_replace('/([a-z])\1+/', '$1+', $kata);
+    }
 
     // kompres huruf berulang (≥2 jadi 1) → toyotaaaaaaaa -> toyota
     $keyword = preg_replace('/([a-z])\1{1,}/i', '$1', $keyword);
@@ -293,7 +300,7 @@ public function search(Request $request)
     // Siapkan filter token (pakai field yang SUDAH dinormalisasi di SPARQL: *_norm)
     $tokenFilters = [];
     foreach ($tokens as $tok) {
-        $t = addslashes($tok);
+        $t = addslashes($polaKata[$tok] ?? $tok);
         if ($t === '') continue;
         $tokenFilters[] =
             "( regex(?alamat_norm, \"$t\", \"i\") || " .
@@ -384,7 +391,7 @@ $orderBy
     ])->get($endpoint, ['query' => $query]);
 
     if ($response->failed()) {
-        return response()->json(['error' => 'Gagal terhubung ke Fuseki']);
+        return response()->json(['error' => 'Gagal terhubung ke Fuseki'], 502);
     }
 
     $results = $response->json();

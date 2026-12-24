@@ -82,9 +82,8 @@
 
     <!-- Error State -->
     <div id="error" style="display: none;" class="max-w-2xl mx-auto text-center py-12">
-      <i class="fas fa-exclamation-triangle text-6xl text-red-400 mb-4"></i>
-      <h2 class="text-2xl font-bold text-red-600 mb-4">Showroom Tidak Ditemukan</h2>
-      <p class="text-gray-600 mb-6">Data showroom tidak dapat dimuat</p>
+      <h2 class="text-2xl font-bold text-red-600 mb-4">Showroom Tidak Dapat Dimuat</h2>
+      <p id="errorText" class="text-gray-600 mb-6">Data showroom tidak dapat dimuat</p>
       <a href="{{ url('/maps') }}" class="inline-flex items-center gap-2 px-6 py-3 bg-red-600 text-white rounded-xl hover:bg-red-700 transition-all font-semibold">
         <i class="fas fa-arrow-left"></i>
         <span>Kembali ke Peta</span>
@@ -190,7 +189,7 @@
             </div>
 
             <button id="openGoogleMaps" class="w-full px-6 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white font-semibold rounded-xl hover:from-blue-700 hover:to-blue-800 transition-all flex items-center justify-center gap-2">
-              <i class="fab fa-google text-xl"></i>
+              <i class="fas fa-map-marked-alt text-xl"></i>
               <span>Buka di Google Maps</span>
             </button>
           </div>
@@ -275,417 +274,183 @@
 
   </div>
 
-  <!-- Google Maps API -->
-  <script src="https://maps.googleapis.com/maps/api/js?key={{ config('maps.google_api_key') }}&callback=initMap&libraries=places,geometry" async defer></script>
-
+  @include('partials.map-scripts')
   <script>
-    const showroomName = "{{ $showroomName ?? '' }}";
-    
+    const showroomName = @json($showroomName ?? '');
+
     let map;
-    let directionsService;
-    let directionsRenderer;
-    let showroomLocation;
-    let showroomData = {};
+    let originMarker = null;
+    let showroomMarker = null;
+    let showroomLocation = null;
+    let locationReady = null; // promise pencarian titik showroom
 
-    // Database koordinat showroom yang sudah diverifikasi dari Google Maps
-    // Format: Nama showroom → { lat, lng }
-    function getKnownShowroomCoordinates(namaShowroom) {
-      const coordinates = {
-        'TOYOTA DELTAMAS BALAI KOTA': { lat: 3.5909601, lng: 98.6484569 },
-        'ASTRA DAIHATSU MEDAN': { lat: 3.590960, lng: 98.648457 },
-        // Tambahkan koordinat showroom lain di sini setelah verifikasi
-        // Format: 'NAMA SHOWROOM': { lat: xxx, lng: yyy },
-      };
-      
-      return coordinates[namaShowroom] || null;
-    }
+    const el = id => document.getElementById(id);
 
-    function createShowroomMarker(nama, location) {
-      new google.maps.Marker({
-        position: location,
-        map: map,
-        title: nama,
-        animation: google.maps.Animation.DROP,
-        icon: {
-          url: 'http://maps.google.com/mapfiles/ms/icons/red-dot.png',
-          scaledSize: new google.maps.Size(50, 50)
-        }
-      });
+    const STATUS_STYLE = {
+      'open': { bg: '#DEF7EC', color: '#03543F' },
+      'closing-soon': { bg: '#FEF3C7', color: '#92400E' },
+      'closed': { bg: '#FDE8E8', color: '#991B1B' },
+      'unknown': { bg: '#F3F4F6', color: '#6B7280' },
+    };
 
-      map.setCenter(location);
-      map.setZoom(16);
-
-      document.getElementById('openGoogleMaps').onclick = () => {
-        const url = `https://www.google.com/maps/search/?api=1&query=${location.lat()},${location.lng()}`;
-        window.open(url, '_blank');
-      };
-
-      document.getElementById('endPoint').textContent = nama;
-    }
-
-    function initMap() {
-      const medanCenter = { lat: 3.5952, lng: 98.6722 };
-      
-      map = new google.maps.Map(document.getElementById('map'), {
-        zoom: 13,
-        center: medanCenter,
-        mapTypeControl: true,
-        streetViewControl: true,
-        fullscreenControl: true,
-        zoomControl: true
-      });
-
-      directionsService = new google.maps.DirectionsService();
-      directionsRenderer = new google.maps.DirectionsRenderer({
-        map: map,
-        suppressMarkers: false,
-        polylineOptions: {
-          strokeColor: '#DC2626',
-          strokeWeight: 6
-        }
-      });
-
-      loadShowroomDetail();
-    }
-
-    async function loadShowroomDetail() {
+    document.addEventListener('DOMContentLoaded', async () => {
       try {
-        if (!showroomName) {
-          throw new Error('Nama showroom tidak ditemukan');
-        }
-
-        const response = await fetch(`{{ url('/showroom/detail') }}?nama=${encodeURIComponent(showroomName)}`);
-        
-        if (!response.ok) {
-          throw new Error('Gagal memuat data');
-        }
-
-        const data = await response.json();
-        showroomData = data;
-
+        if (!showroomName) throw new Error('Nama showroom tidak ada di alamat halaman');
+        const data = await WheelTrack.getJson(@json(url('/showroom/detail')), { nama: showroomName });
         displayShowroomDetail(data);
-
       } catch (error) {
         console.error('Error:', error);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('error').style.display = 'block';
+        el('errorText').textContent = error.message;
+        el('loading').style.display = 'none';
+        el('error').style.display = 'block';
       }
-    }
+    });
 
-    function displayShowroomDetail(data) {
+    async function displayShowroomDetail(data) {
       const nama = data.nama?.value || '-';
-      const merek = data.merek?.value || '-';
       const lokasi = data.lokasi?.value || '-';
-      const alamat = data.alamat?.value || '-';
-      const rating = data.rating?.value || '-';
-      const jamOperasional = data.jamOperasional?.value || '-';
-      const telepon = data.noTelepon?.value || data.telepon?.value || '-';
+      const alamat = (data.alamat?.value || '-').trim();
+      const telepon = data.noTelepon?.value || '';
+      const jam = data.jamOperasional?.value || '-';
 
-      document.getElementById('showroomName').textContent = nama;
-      document.getElementById('showroomMerek').querySelector('span').textContent = merek;
-      document.getElementById('showroomLokasi').querySelector('span').textContent = lokasi;
-      document.getElementById('showroomRating').querySelector('span').textContent = rating + ' / 5.0';
-      document.getElementById('showroomAlamat').textContent = alamat;
-      document.getElementById('showroomJam').textContent = jamOperasional;
-      
-      const telEl = document.getElementById('showroomTelepon');
-      if (telepon && telepon !== '-') {
-        telEl.href = `tel:${telepon}`;
-        telEl.textContent = telepon;
+      el('showroomName').textContent = nama;
+      el('showroomMerek').querySelector('span').textContent = data.merek?.value || '-';
+      el('showroomLokasi').querySelector('span').textContent = lokasi;
+      el('showroomRating').querySelector('span').textContent = (data.rating?.value || '-') + ' / 5,0';
+      el('showroomAlamat').textContent = alamat;
+      el('showroomJam').textContent = jam;
+      el('endPoint').textContent = nama;
+      el('detailLink').href = @json(url('/showroom/detail-page')) + '?nama=' + encodeURIComponent(nama);
+
+      if (telepon) {
+        el('showroomTelepon').href = 'tel:' + telepon.replace(/[^\d+]/g, '');
+        el('showroomTelepon').textContent = telepon;
       } else {
-        telEl.textContent = 'Tidak tersedia';
+        el('showroomTelepon').removeAttribute('href');
+        el('showroomTelepon').textContent = 'Tidak tersedia';
       }
 
-      document.getElementById('detailLink').href = `{{ url('/showroom/detail-page') }}?nama=${encodeURIComponent(nama)}`;
+      const status = WheelTrack.openStatus(jam);
+      const style = STATUS_STYLE[status.status];
+      el('showroomStatus').innerHTML = `<i class="fas fa-clock"></i><span>${status.text}</span>`;
+      el('showroomStatus').style.background = style.bg;
+      el('showroomStatus').style.color = style.color;
+      el('openCloseTime').innerHTML = `<span class="font-semibold" style="color:${style.color}">${status.detail}</span>`;
 
-      // Status & Time Info
-      const status = getShowroomStatus(jamOperasional);
-      const statusEl = document.getElementById('showroomStatus');
-      statusEl.innerHTML = `<i class="fas fa-${status.icon}"></i><span>${status.text}</span>`;
-      statusEl.style.background = status.bg;
-      statusEl.style.color = status.color;
+      // Tampilkan konten dulu agar peta punya ukuran saat dibuat.
+      el('loading').style.display = 'none';
+      el('content').style.display = 'block';
+      map = WheelTrack.createMap(el('map'));
 
-      document.getElementById('openCloseTime').innerHTML = status.timeInfo;
-
-      // Geocode untuk mendapat koordinat AKURAT dari alamat showroom
-      const geocoder = new google.maps.Geocoder();
-      // Format alamat lebih spesifik untuk hasil geocoding yang akurat
-      const fullAddress = `${alamat}, Kota ${lokasi}, Sumatera Utara, Indonesia`;
-      
-      // Manual koordinat untuk showroom yang sudah terverifikasi
-      const knownLocations = getKnownShowroomCoordinates(nama);
-      
-      if (knownLocations) {
-        // Gunakan koordinat manual yang sudah diverifikasi
-        showroomLocation = new google.maps.LatLng(knownLocations.lat, knownLocations.lng);
-        createShowroomMarker(nama, showroomLocation);
-        document.getElementById('loading').style.display = 'none';
-        document.getElementById('content').style.display = 'block';
-      } else {
-        // Geocode dari alamat jika koordinat belum ada di database
-        geocoder.geocode({ 
-          address: fullAddress,
-          componentRestrictions: {
-            country: 'ID',
-            administrativeArea: 'Sumatera Utara',
-            locality: lokasi
-          }
-        }, (results, status) => {
-          if (status === 'OK' && results[0]) {
-            showroomLocation = results[0].geometry.location;
-            
-            // Log koordinat untuk verifikasi (bisa dicatat untuk dimasukkan ke database)
-            console.log(`📍 Koordinat ${nama}:`, {
-              lat: showroomLocation.lat(),
-              lng: showroomLocation.lng(),
-              address: fullAddress,
-              googleMapsLink: `https://www.google.com/maps?q=${showroomLocation.lat()},${showroomLocation.lng()}`
-            });
-            
-            createShowroomMarker(nama, showroomLocation);
-          } else {
-            console.warn('❌ Geocoding gagal:', status, 'untuk alamat:', fullAddress);
-            // Fallback: gunakan center Medan jika geocoding gagal
-            showroomLocation = new google.maps.LatLng(3.5952, 98.6722);
-            createShowroomMarker(nama + ' (Lokasi Perkiraan - Geocoding Gagal)', showroomLocation);
-          }
-          
-          document.getElementById('loading').style.display = 'none';
-          document.getElementById('content').style.display = 'block';
-        });
-      }
-    }
-
-    function getShowroomStatus(jamOperasional) {
-      if (!jamOperasional || jamOperasional === 'Tidak tersedia' || jamOperasional === '-') {
-        return {
-          status: 'unknown',
-          text: 'Jam tidak diketahui',
-          icon: 'question-circle',
-          bg: '#F3F4F6',
-          color: '#6B7280',
-          timeInfo: '<span class="text-gray-500">Informasi jam operasional tidak tersedia</span>'
-        };
-      }
-
-      const now = new Date();
-      const currentHour = now.getHours();
-      const currentMinute = now.getMinutes();
-      const currentTime = currentHour * 60 + currentMinute;
-
-      const match = jamOperasional.match(/(\d{2})[\.:](\d{2})\s*-\s*(\d{2})[\.:](\d{2})/);
-      
-      if (match) {
-        const openHour = parseInt(match[1]);
-        const openMinute = parseInt(match[2]);
-        const closeHour = parseInt(match[3]);
-        const closeMinute = parseInt(match[4]);
-
-        const openTime = openHour * 60 + openMinute;
-        const closeTime = closeHour * 60 + closeMinute;
-
-        let timeInfo = '';
-        let status = {};
-
-        if (currentTime < openTime) {
-          const minutesUntilOpen = openTime - currentTime;
-          const hoursUntilOpen = Math.floor(minutesUntilOpen / 60);
-          const minsUntilOpen = minutesUntilOpen % 60;
-          
-          timeInfo = `<span class="text-red-600 font-semibold">Buka dalam ${hoursUntilOpen > 0 ? hoursUntilOpen + ' jam ' : ''}${minsUntilOpen} menit</span>`;
-          status = {
-            status: 'closed',
-            text: 'Tutup',
-            icon: 'lock',
-            bg: '#FDE8E8',
-            color: '#991B1B',
-            timeInfo: timeInfo
-          };
-        } else if (currentTime >= openTime && currentTime < closeTime) {
-          const minutesUntilClose = closeTime - currentTime;
-          const hoursUntilClose = Math.floor(minutesUntilClose / 60);
-          const minsUntilClose = minutesUntilClose % 60;
-          
-          if (minutesUntilClose <= 60) {
-            timeInfo = `<span class="text-yellow-600 font-semibold pulse">⚠️ Tutup dalam ${minsUntilClose} menit!</span>`;
-            status = {
-              status: 'closing-soon',
-              text: 'Segera Tutup',
-              icon: 'clock',
-              bg: '#FEF3C7',
-              color: '#92400E',
-              timeInfo: timeInfo
-            };
-          } else {
-            timeInfo = `<span class="text-green-600 font-semibold">Tutup dalam ${hoursUntilClose > 0 ? hoursUntilClose + ' jam ' : ''}${minsUntilClose} menit</span>`;
-            status = {
-              status: 'open',
-              text: 'Buka Sekarang',
-              icon: 'check-circle',
-              bg: '#DEF7EC',
-              color: '#03543F',
-              timeInfo: timeInfo
-            };
-          }
-        } else {
-          const minutesUntilOpen = (1440 - currentTime) + openTime; // Next day
-          const hoursUntilOpen = Math.floor(minutesUntilOpen / 60);
-          
-          timeInfo = `<span class="text-red-600 font-semibold">Buka besok jam ${String(openHour).padStart(2, '0')}:${String(openMinute).padStart(2, '0')}</span>`;
-          status = {
-            status: 'closed',
-            text: 'Tutup',
-            icon: 'lock',
-            bg: '#FDE8E8',
-            color: '#991B1B',
-            timeInfo: timeInfo
-          };
-        }
-
-        return status;
-      }
-
-      return {
-        status: 'unknown',
-        text: 'Jam tidak diketahui',
-        icon: 'question-circle',
-        bg: '#F3F4F6',
-        color: '#6B7280',
-        timeInfo: '<span class="text-gray-500">Format jam tidak valid</span>'
-      };
-    }
-
-    function calculateRoute(origin, originName = '') {
-      if (!showroomLocation) {
-        alert('⚠️ Lokasi showroom belum tersedia.');
+      try {
+        locationReady = WheelTrack.geocode({ nama, alamat, lokasi });
+        showroomLocation = await locationReady;
+      } catch (error) {
+        alert('Titik showroom ini tidak ditemukan di peta: ' + error.message);
         return;
       }
 
-      // Show loading
-      document.getElementById('routeInfo').style.display = 'block';
-      document.getElementById('distance').innerHTML = '<i class="fas fa-spinner fa-spin text-2xl"></i>';
-      document.getElementById('duration').innerHTML = '<i class="fas fa-spinner fa-spin text-2xl"></i>';
-      document.getElementById('startPoint').textContent = 'Memuat...';
-      document.getElementById('directionsList').innerHTML = '<div class="text-center py-4"><i class="fas fa-spinner fa-spin text-2xl text-red-600"></i></div>';
-
-      const request = {
-        origin: origin,
-        destination: showroomLocation,
-        travelMode: google.maps.TravelMode.DRIVING,
-        unitSystem: google.maps.UnitSystem.METRIC
-      };
-
-      directionsService.route(request, (result, status) => {
-        if (status === 'OK') {
-          directionsRenderer.setDirections(result);
-          
-          const route = result.routes[0].legs[0];
-          document.getElementById('distance').textContent = route.distance.text;
-          document.getElementById('duration').textContent = route.duration.text;
-          document.getElementById('startPoint').textContent = originName || route.start_address.split(',')[0];
-
-          // Display step-by-step directions
-          displayDirections(route.steps);
-
-          document.getElementById('resetRoute').style.display = 'block';
-        } else {
-          alert('❌ Gagal menghitung rute: ' + status);
-          document.getElementById('routeInfo').style.display = 'none';
-        }
+      showroomMarker = map.addMarker({
+        ...showroomLocation, title: nama, size: 32,
+        popup: `<b style="color:#DC2626">${WheelTrack.escapeHtml(nama)}</b>`,
       });
+      map.setView(showroomLocation, 16);
+      map.openPopup(showroomMarker);
+    }
+
+    async function calculateRoute(origin, originName) {
+      const spinner = '<i class="fas fa-spinner fa-spin text-2xl"></i>';
+      el('routeInfo').style.display = 'block';
+      el('distance').innerHTML = spinner;
+      el('duration').innerHTML = spinner;
+      el('startPoint').textContent = originName;
+      el('directionsList').innerHTML = `<div class="text-center py-4 text-red-600">${spinner}</div>`;
+
+      try {
+        // Tombol bisa diklik sebelum titik showroom selesai dicari
+        const route = await WheelTrack.getRoute(origin, await locationReady);
+
+        map.closePopup();
+        map.removeMarker(originMarker);
+        originMarker = map.addMarker({ ...origin, title: originName, color: '#059669', popup: WheelTrack.escapeHtml(originName) });
+        map.drawRoute(route.path);
+
+        el('distance').textContent = formatDistance(route.distance);
+        el('duration').textContent = WheelTrack.formatDuration(route.duration);
+        displayDirections(route.steps);
+        el('resetRoute').style.display = 'block';
+      } catch (error) {
+        console.error('Route error:', error);
+        resetRoute();
+        alert('Gagal menghitung rute: ' + error.message);
+      }
+    }
+
+    function formatDistance(meters) {
+      return meters < 1000 ? `${meters} m` : `${(meters / 1000).toFixed(1).replace('.', ',')} km`;
     }
 
     function displayDirections(steps) {
-      const listDiv = document.getElementById('directionsList');
-      listDiv.innerHTML = '';
-
-      steps.forEach((step, index) => {
-        const instruction = step.instructions.replace(/<[^>]*>/g, ''); // Remove HTML tags
-        const distance = step.distance.text;
-
-        const stepDiv = document.createElement('div');
-        stepDiv.className = 'flex gap-3 p-3 bg-white rounded-lg border border-gray-200';
-        stepDiv.innerHTML = `
-          <div class="flex-shrink-0 w-8 h-8 bg-red-600 text-white rounded-full flex items-center justify-center font-bold text-sm">
-            ${index + 1}
-          </div>
+      el('directionsList').innerHTML = steps.map((step, index) => `
+        <div class="flex gap-3 p-3 bg-white rounded-lg border border-gray-200">
+          <div class="flex-shrink-0 w-8 h-8 bg-red-600 text-white rounded-full flex items-center justify-center font-bold text-sm">${index + 1}</div>
           <div class="flex-1">
-            <p class="text-gray-900 font-medium">${instruction}</p>
-            <p class="text-gray-500 text-sm mt-1"><i class="fas fa-route mr-1"></i>${distance}</p>
+            <p class="text-gray-900 font-medium whitespace-pre-line">${WheelTrack.escapeHtml(step.text)}</p>
+            <p class="text-gray-500 text-sm mt-1"><i class="fas fa-route mr-1"></i>${formatDistance(step.distance)}</p>
           </div>
-        `;
-        listDiv.appendChild(stepDiv);
-      });
+        </div>`).join('');
+    }
+
+    function resetRoute() {
+      map.clearRoute();
+      map.removeMarker(originMarker);
+      originMarker = null;
+      el('routeInfo').style.display = 'none';
+      el('resetRoute').style.display = 'none';
+      if (showroomLocation) map.setView(showroomLocation, 16);
     }
 
     // Event Listeners
-    document.getElementById('routeFromCurrent').addEventListener('click', () => {
-      if (navigator.geolocation) {
-        const btn = document.getElementById('routeFromCurrent');
-        const originalHTML = btn.innerHTML;
-        btn.innerHTML = '<i class="fas fa-spinner fa-spin text-2xl"></i><div class="text-left"><div>Mendapatkan lokasi...</div></div>';
-        btn.disabled = true;
+    el('routeFromUSU').addEventListener('click', () => {
+      calculateRoute(WheelTrack.USU, 'Universitas Sumatera Utara (Gerbang Utama)');
+    });
 
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            const currentLocation = {
-              lat: position.coords.latitude,
-              lng: position.coords.longitude
-            };
-            calculateRoute(currentLocation, 'Lokasi Anda Sekarang');
-            btn.innerHTML = originalHTML;
-            btn.disabled = false;
-          },
-          (error) => {
-            btn.innerHTML = originalHTML;
-            btn.disabled = false;
-            alert('⚠️ Gagal mendapatkan lokasi Anda.\n\nPastikan GPS aktif dan izin lokasi diaktifkan.');
-          },
-          { enableHighAccuracy: true, timeout: 10000 }
-        );
-      } else {
-        alert('❌ Browser tidak mendukung Geolocation.');
+    el('routeFromCurrent').addEventListener('click', async () => {
+      const btn = el('routeFromCurrent');
+      const originalHTML = btn.innerHTML;
+      btn.innerHTML = '<i class="fas fa-spinner fa-spin text-2xl"></i><div>Mendapatkan lokasi...</div>';
+      btn.disabled = true;
+      try {
+        calculateRoute(await WheelTrack.getUserLocation(), 'Lokasi Anda Sekarang');
+      } catch (error) {
+        alert(error.message);
+      } finally {
+        btn.innerHTML = originalHTML;
+        btn.disabled = false;
       }
     });
 
-    document.getElementById('routeFromUSU').addEventListener('click', () => {
-      // Koordinat USU Medan yang akurat - Gerbang Utama USU
-      // Lokasi: Gerbang Utama Universitas Sumatera Utara, Jl. Dr. T. Mansur, Padang Bulan
-      // Verifikasi: https://www.google.com/maps?q=3.5672804,98.6538982
-      const usuLocation = { lat: 3.5672804, lng: 98.6538982 };
-      calculateRoute(usuLocation, 'Universitas Sumatera Utara (Gerbang Utama)');
-    });
-
-    document.getElementById('routeFromCustom').addEventListener('click', () => {
-      const address = document.getElementById('customOrigin').value.trim();
+    el('routeFromCustom').addEventListener('click', async () => {
+      const address = el('customOrigin').value.trim();
       if (!address) {
         alert('Mohon masukkan alamat terlebih dahulu.');
         return;
       }
-
-      const geocoder = new google.maps.Geocoder();
-      geocoder.geocode({ address: address }, (results, status) => {
-        if (status === 'OK' && results[0]) {
-          const location = results[0].geometry.location;
-          calculateRoute(location, address);
-        } else {
-          alert('❌ Alamat tidak ditemukan. Coba alamat yang lebih spesifik.');
-        }
-      });
-    });
-
-    document.getElementById('customOrigin').addEventListener('keypress', (e) => {
-      if (e.key === 'Enter') {
-        document.getElementById('routeFromCustom').click();
+      try {
+        calculateRoute(await WheelTrack.geocode({ alamat: address }), address);
+      } catch (error) {
+        alert('Alamat tidak ditemukan di Sumatera Utara. Coba alamat yang lebih spesifik.');
       }
     });
 
-    document.getElementById('resetRoute').addEventListener('click', () => {
-      directionsRenderer.setDirections({ routes: [] });
-      document.getElementById('routeInfo').style.display = 'none';
-      document.getElementById('resetRoute').style.display = 'none';
-      map.setCenter(showroomLocation);
-      map.setZoom(16);
+    el('customOrigin').addEventListener('keydown', e => {
+      if (e.key === 'Enter') el('routeFromCustom').click();
+    });
+
+    el('resetRoute').addEventListener('click', resetRoute);
+
+    el('openGoogleMaps').addEventListener('click', () => {
+      if (showroomLocation) window.open(WheelTrack.googleMapsLink(showroomLocation), '_blank', 'noopener');
     });
   </script>
 

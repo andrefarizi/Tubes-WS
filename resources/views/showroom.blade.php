@@ -622,7 +622,7 @@
           `;
           const url = `${SEARCH_URL}?q=${encodeURIComponent(keyword)}&lokasi=${encodeURIComponent(lokasi)}&sort=${encodeURIComponent(sort)}`;
           const res = await fetch(url);
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
           const data = await res.json();
           allData = Array.isArray(data) ? data : [];
           currentPage = 1;
@@ -630,7 +630,6 @@
         } catch (err) {
           resultsDiv.innerHTML = `
             <div class="text-center py-12">
-              <i class="fas fa-exclamation-triangle text-6xl text-red-400 mb-4"></i>
               <p class="text-red-600 text-xl font-semibold">Terjadi Kesalahan</p>
               <p class="text-gray-600 mt-2">${err.message}</p>
             </div>

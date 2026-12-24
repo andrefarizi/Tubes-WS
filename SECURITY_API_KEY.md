@@ -6,7 +6,7 @@ Google Cloud Platform telah mendeteksi bahwa API key Anda ter-expose secara publ
 
 ```
 Project: My First Project (white-cider-478103-v2)
-Exposed Key: AIzaSyBy-ugy58EBTMwG2TqtBVlPhR8oF3LeMhA
+Exposed Key: AIza...(disamarkan)
 Location: https://github.com/andrefarizi/Tubes-WS/blob/a531c919b6ff93286b49a1d7b01611f8c965b34a/MAPS_SETUP.md
 ```
 
@@ -20,7 +20,7 @@ Location: https://github.com/andrefarizi/Tubes-WS/blob/a531c919b6ff93286b49a1d7b
 
 2. **Masuk ke Credentials**
    - Menu: **APIs & Services** → **Credentials**
-   - Cari API key: `AIzaSyBy-ugy58EBTMwG2TqtBVlPhR8oF3LeMhA`
+   - Cari API key: `AIza...(disamarkan)`
 
 3. **Regenerate Key**
    - Klik pada API key tersebut
@@ -32,7 +32,7 @@ Location: https://github.com/andrefarizi/Tubes-WS/blob/a531c919b6ff93286b49a1d7b
    - Jika tidak ada tombol "Regenerate", klik **"CREATE CREDENTIALS"**
    - Pilih **"API key"**
    - Copy API key baru
-   - **DELETE API key lama** (AIzaSyBy-ugy58EBTMwG2TqtBVlPhR8oF3LeMhA)
+   - **DELETE API key lama** (AIza...(disamarkan))
 
 ### Step 2: Update API Key di Local
 
@@ -74,8 +74,7 @@ Untuk mencegah abuse, tambahkan restrictions:
    - Centang hanya API yang dibutuhkan:
      - ✅ Maps JavaScript API
      - ✅ Geocoding API
-     - ✅ Directions API
-     - ✅ Places API
+     - ✅ Routes API
    - Klik **SAVE**
 
 ### Step 4: Monitor Billing & Usage
@@ -111,7 +110,6 @@ Setelah regenerate API key, pastikan:
 - [ ] Test aplikasi masih berfungsi:
   - [ ] http://localhost:8000/maps
   - [ ] http://localhost:8000/maps/showroom?nama=TOYOTA%20DELTAMAS%20BALAI%20KOTA
-  - [ ] http://localhost:8000/test-maps
 
 ---
 
@@ -189,7 +187,7 @@ GOOGLE_MAPS_API_KEY=
 
 **API key yang ter-expose di commit `a531c919`:**
 ```
-AIzaSyBy-ugy58EBTMwG2TqtBVlPhR8oF3LeMhA
+AIza...(disamarkan)
 ```
 
 **HARUS di-regenerate SEKARANG!**

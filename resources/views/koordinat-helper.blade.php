@@ -128,7 +128,7 @@
 </head>
 <body>
     <div class="container">
-        <h1>📍 Koordinat Extractor & Verifier</h1>
+        <h1>Koordinat Extractor & Verifier</h1>
         <p class="subtitle">Tool untuk extract, verify, dan convert koordinat showroom</p>
 
         <!-- Section 1: Get dari Google Maps URL -->
@@ -138,7 +138,7 @@
             
             <div class="input-group">
                 <label>Google Maps URL:</label>
-                <input type="text" id="mapsUrl" placeholder="https://www.google.com/maps/@3.5909601,98.6484569,17z atau https://goo.gl/maps/...">
+                <input type="text" id="mapsUrl" placeholder="https://www.google.com/maps/@3.5909601,98.6484569,17z">
             </div>
             
             <div class="input-group">
@@ -149,7 +149,7 @@
             <button onclick="extractFromUrl()">Extract Koordinat</button>
             
             <div id="urlResult" style="display: none;">
-                <h3>✅ Hasil Extract:</h3>
+                <h3>Hasil Extract:</h3>
                 <div class="output" id="urlOutput"></div>
             </div>
         </div>
@@ -176,10 +176,10 @@
             </div>
             
             <button onclick="generateCode()">Generate Code</button>
-            <button class="secondary" onclick="verifyOnMaps()">🔍 Verify di Google Maps</button>
+            <button class="secondary" onclick="verifyOnMaps()">Verify di Google Maps</button>
             
             <div id="manualResult" style="display: none;">
-                <h3>✅ Generated Code:</h3>
+                <h3>Generated Code:</h3>
                 <div class="output" id="manualOutput"></div>
             </div>
         </div>
@@ -197,10 +197,10 @@ HONDA AHMAD YANI, 3.595xxx, 98.672xxx"></textarea>
             </div>
             
             <button onclick="processBulk()">Process Bulk Data</button>
-            <button class="secondary" onclick="downloadTemplate()">📥 Download Template CSV</button>
+            <button class="secondary" onclick="downloadTemplate()">Download Template CSV</button>
             
             <div id="bulkResult" style="display: none;">
-                <h3>✅ Hasil Bulk Processing:</h3>
+                <h3>Hasil Bulk Processing:</h3>
                 <div id="bulkTable"></div>
                 <div class="output" id="bulkOutput"></div>
             </div>
@@ -222,11 +222,12 @@ HONDA AHMAD YANI, 3.595xxx, 98.672xxx"></textarea>
     </div>
 
     <script>
-        // Database koordinat yang sudah ada (sync dengan maps-detail.blade.php)
-        const existingCoordinates = {
-            'TOYOTA DELTAMAS BALAI KOTA': { lat: 3.5909601, lng: 98.6484569 },
-            'ASTRA DAIHATSU MEDAN': { lat: 3.590960, lng: 98.648457 },
-        };
+        // Koordinat manual dari config/maps.php (known_coordinates)
+        const existingCoordinates = @json((object) config('maps.known_coordinates'));
+
+        // Baris PHP siap tempel untuk config/maps.php
+        const phpLine = (name, lat, lng) =>
+            `'${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}' => ['lat' => ${lat}, 'lng' => ${lng}],`;
 
         function extractFromUrl() {
             const url = document.getElementById('mapsUrl').value;
@@ -262,17 +263,17 @@ HONDA AHMAD YANI, 3.595xxx, 98.672xxx"></textarea>
                 document.getElementById('manualLng').value = lng;
                 document.getElementById('manualName').value = name;
                 
-                const code = `'${name}': { lat: ${lat}, lng: ${lng} },`;
+                const code = phpLine(name, lat, lng);
                 
                 document.getElementById('urlResult').style.display = 'block';
                 document.getElementById('urlOutput').innerHTML = `
 <pre>
-<span style="color: #10b981">✅ Koordinat berhasil di-extract!</span>
+<span style="color: #10b981">Koordinat berhasil di-extract!</span>
 
 <span style="color: #60a5fa">Latitude:</span>  ${lat}
 <span style="color: #60a5fa">Longitude:</span> ${lng}
 
-<span style="color: #fbbf24">JavaScript Code:</span>
+<span style="color: #fbbf24">Kode PHP:</span>
 ${code}
 
 <span style="color: #fbbf24">Verify Link:</span>
@@ -281,7 +282,7 @@ https://www.google.com/maps?q=${lat},${lng}
 </a>
 </pre>`;
             } else {
-                alert('❌ Koordinat tidak ditemukan di URL. Pastikan URL valid dari Google Maps.');
+                alert('Koordinat tidak ditemukan di URL. Pastikan URL valid dari Google Maps.');
             }
         }
 
@@ -295,25 +296,19 @@ https://www.google.com/maps?q=${lat},${lng}
                 return;
             }
 
-            const code = `'${name}': { lat: ${lat}, lng: ${lng} },`;
+            const code = phpLine(name, lat, lng);
             
             document.getElementById('manualResult').style.display = 'block';
             document.getElementById('manualOutput').innerHTML = `
 <pre>
-<span style="color: #10b981">✅ Code JavaScript:</span>
+<span style="color: #10b981">Kode PHP:</span>
 
 ${code}
 
 <span style="color: #fbbf24">Copy code di atas dan paste ke:</span>
-<span style="color: #94a3b8">resources/views/maps-detail.blade.php</span>
+<span style="color: #94a3b8">config/maps.php</span>
 
-Di dalam function <span style="color: #60a5fa">getKnownShowroomCoordinates()</span>:
-
-<span style="color: #94a3b8">const coordinates = {
-  'TOYOTA DELTAMAS BALAI KOTA': { lat: 3.5909601, lng: 98.6484569 },
-  'ASTRA DAIHATSU MEDAN': { lat: 3.590960, lng: 98.648457 },</span>
-  <span style="color: #10b981">${code}</span>  <span style="color: #f87171">← PASTE DI SINI</span>
-<span style="color: #94a3b8">};</span>
+Di dalam array <span style="color: #60a5fa">'known_coordinates'</span>, lalu jalankan <span style="color: #60a5fa">php artisan config:clear</span>
 </pre>`;
         }
 
@@ -346,13 +341,13 @@ Di dalam function <span style="color: #60a5fa">getKnownShowroomCoordinates()</sp
                 const parts = line.split(',').map(p => p.trim());
                 if (parts.length === 3) {
                     const [name, lat, lng] = parts;
-                    code += `  '${name}': { lat: ${lat}, lng: ${lng} },\n`;
+                    code += `    ${phpLine(name, lat, lng)}\n`;
                     tableHtml += `
                         <tr>
                             <td>${name}</td>
                             <td>${lat}</td>
                             <td>${lng}</td>
-                            <td><a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">🔍 Verify</a></td>
+                            <td><a href="https://www.google.com/maps?q=${lat},${lng}" target="_blank">Verify</a></td>
                         </tr>
                     `;
                 }
@@ -364,19 +359,18 @@ Di dalam function <span style="color: #60a5fa">getKnownShowroomCoordinates()</sp
             document.getElementById('bulkTable').innerHTML = tableHtml;
             document.getElementById('bulkOutput').innerHTML = `
 <pre>
-<span style="color: #10b981">✅ Generated Code untuk ${lines.length} showroom:</span>
+<span style="color: #10b981">Generated Code untuk ${lines.length} showroom:</span>
 
-const coordinates = {
-${code}};
+'known_coordinates' => [
+${code}],
 
-<span style="color: #fbbf24">Copy dan paste ke maps-detail.blade.php</span>
+<span style="color: #fbbf24">Copy dan paste ke config/maps.php</span>
 </pre>`;
         }
 
         function downloadTemplate() {
             const csv = `Nama Showroom,Latitude,Longitude
-TOYOTA DELTAMAS BALAI KOTA,3.5909601,98.6484569
-ASTRA DAIHATSU MEDAN,3.590960,98.648457
+TOYOTA DELTAMAS BALAI KOTA,3.5921374,98.6765372
 CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
             
             const blob = new Blob([csv], { type: 'text/csv' });
@@ -397,8 +391,8 @@ CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
                         <td>${coords.lat}</td>
                         <td>${coords.lng}</td>
                         <td>
-                            <a href="https://www.google.com/maps?q=${coords.lat},${coords.lng}" target="_blank">🔍 Verify</a> |
-                            <a href="http://localhost:8000/maps/showroom?nama=${encodeURIComponent(name)}" target="_blank">🗺️ Test</a>
+                            <a href="https://www.google.com/maps?q=${coords.lat},${coords.lng}" target="_blank">Verify</a> |
+                            <a href="/maps/showroom?nama=${encodeURIComponent(name)}" target="_blank">Test</a>
                         </td>
                     </tr>
                 `;
@@ -427,7 +421,7 @@ CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
                     coords,
                     valid: isValid,
                     inMedan: isInMedan,
-                    status: isValid && isInMedan ? '✅' : '⚠️'
+                    status: isValid && isInMedan ? 'Valid' : 'Perlu review'
                 });
             }
             
@@ -439,7 +433,7 @@ CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
                         <td>${r.status}</td>
                         <td>${r.name}</td>
                         <td>${r.coords.lat}, ${r.coords.lng}</td>
-                        <td>${r.inMedan ? '✅ Yes' : '❌ No'}</td>
+                        <td>${r.inMedan ? 'Yes' : 'No'}</td>
                     </tr>
                 `;
             });
@@ -451,8 +445,8 @@ CONTOH SHOWROOM 3,3.xxxxx,98.xxxxx`;
                 <h3> Test Results:</h3>
                 ${tableHtml}
                 <p style="color: #10b981; margin-top: 15px;">
-                    ✅ ${results.filter(r => r.valid && r.inMedan).length} koordinat valid di area Medan<br>
-                    ⚠️ ${results.filter(r => !r.valid || !r.inMedan).length} koordinat perlu review
+                    ${results.filter(r => r.valid && r.inMedan).length} koordinat valid di area Medan<br>
+                    ${results.filter(r => !r.valid || !r.inMedan).length} koordinat perlu review
                 </p>
             `;
         }

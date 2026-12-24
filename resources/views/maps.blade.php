@@ -44,6 +44,11 @@
       color: #991B1B;
     }
 
+    .status-unknown {
+      background: #F3F4F6;
+      color: #6B7280;
+    }
+
     .showroom-card {
       transition: all 0.3s ease;
       cursor: pointer;
@@ -217,7 +222,7 @@
           <!-- Empty State -->
           <div id="listEmpty" style="display: none;" class="text-center py-8">
             <i class="fas fa-search text-4xl text-gray-300 mb-3"></i>
-            <p class="text-gray-500">Tidak ada showroom ditemukan</p>
+            <p id="listEmptyText" class="text-gray-500">Tidak ada showroom ditemukan</p>
           </div>
 
           <!-- List Container -->
@@ -230,340 +235,130 @@
     </div>
   </div>
 
+  @include('partials.map-scripts')
   <script>
-    // Define all variables and functions BEFORE loading Google Maps API
+    const { escapeHtml, parseRating, distanceKm, openStatus } = WheelTrack;
+
+    const DATA_URL = @json(url('/maps/data'));
+    const LOC_URL = @json(url('/showroom/locations'));
+    const ROUTE_PAGE = @json(url('/maps/showroom'));
+
+    const MARKER_COLORS = { 'open': '#059669', 'closing-soon': '#D97706', 'closed': '#DC2626', 'unknown': '#6B7280' };
+
     let map;
-    let markers = [];
     let allShowrooms = [];
     let filteredShowrooms = [];
     let userLocation = null;
-    let infoWindows = [];
+    let userMarker = null;
+    let currentSort = null;
+    let showroomsReady;   // promise: data & marker sudah tampil
+    let locating = null;  // promise pencarian lokasi yang sedang berjalan
 
-    const SEARCH_URL = "{{ url('/search') }}";
-    const LOC_URL = "{{ url('/showroom/locations') }}";
+    const el = id => document.getElementById(id);
 
-    // Brand logos
-    const brandLogos = {
-      'toyota': "{{ asset('images/toyota-logo-png_seeklogo-171947.png') }}",
-      'honda': "{{ asset('images/3D-Logo-Honda-Chrome-Vertikal.png') }}",
-      'bmw': "{{ asset('images/BMW.svg.png') }}",
-      'daihatsu': "{{ asset('images/daihatsu-logo-png_seeklogo-201025.png') }}",
-      'mitsubishi': "{{ asset('images/Mitsubishi-logo.png') }}",
-      'suzuki': "{{ asset('images/1280px-suzuki-logo-2svg-618bfa5b29cfbdff54b843503f462364.png') }}",
-      'byd': "{{ asset('images/byd-logo-png_seeklogo-546145.png') }}",
-      'nissan': "{{ asset('images/Nissan-Logo-PNG-Clipart.png') }}",
-      'wuling': "{{ asset('images/wuling-logo-png_seeklogo-383139.png') }}",
-      'default': "{{ asset('images/unnamed.png') }}"
-    };
+    document.addEventListener('DOMContentLoaded', () => {
+      map = WheelTrack.createMap(el('map'));
+      loadLocations();
+      showroomsReady = loadShowrooms();
+      locateUser().catch(error => console.warn('Lokasi pengguna:', error.message));
+    });
 
-    function getBrandLogo(merek) {
-      const cleanMerek = (merek || '').toLowerCase().replace('dealer ', '').trim();
-      for (const key in brandLogos) {
-        if (cleanMerek.includes(key)) return brandLogos[key];
-      }
-      return brandLogos['default'];
+    // Satu pencarian saja walau tombol diklik saat halaman masih mencari lokasi
+    function locateUser() {
+      return locating ??= WheelTrack.getUserLocation()
+        .then(location => setUserLocation(location))
+        .finally(() => { locating = null; });
     }
 
-    // Define initMap as a global function for Google Maps callback
-    window.initMap = function() {
-      // Default center (Medan)
-      const medanCenter = { lat: 3.5952, lng: 98.6722 };
-      
-      map = new google.maps.Map(document.getElementById('map'), {
-        zoom: 12,
-        center: medanCenter,
-        mapTypeControl: true,
-        streetViewControl: true,
-        fullscreenControl: true,
-        zoomControl: true,
-        styles: [
-          {
-            featureType: "poi",
-            elementType: "labels",
-            stylers: [{ visibility: "off" }]
-          }
-        ]
-      });
-
-      // Load showrooms
-      loadShowrooms();
-      
-      // Get user location
-      getUserLocation();
+    function setUserLocation(location) {
+      userLocation = location;
+      map.removeMarker(userMarker);
+      userMarker = map.addMarker({ ...userLocation, title: 'Lokasi Anda', color: '#2563EB', popup: 'Lokasi Anda' });
+      updateDistances();
+      updateShowroomList();
     }
 
-    function getUserLocation() {
-      if (navigator.geolocation) {
-        navigator.geolocation.getCurrentPosition(
-          (position) => {
-            userLocation = {
-              lat: position.coords.latitude,
-              lng: position.coords.longitude
-            };
-
-            // Add user marker
-            new google.maps.Marker({
-              position: userLocation,
-              map: map,
-              title: 'Lokasi Anda',
-              icon: {
-                url: 'http://maps.google.com/mapfiles/ms/icons/blue-dot.png',
-                scaledSize: new google.maps.Size(40, 40)
-              }
-            });
-
-            console.log('User location:', userLocation);
-          },
-          (error) => {
-            console.warn('Geolocation error:', error);
-          }
-        );
-      }
+    function updateDistances() {
+      if (!userLocation) return;
+      allShowrooms.forEach(s => { s.distance = s.coordinates ? distanceKm(userLocation, s.coordinates) : null; });
     }
 
     async function loadShowrooms() {
+      el('mapCounter').textContent = 'Memuat...';
       try {
-        const response = await fetch(SEARCH_URL);
-        const data = await response.json();
-        
-        allShowrooms = Array.isArray(data) ? data : [];
-        
-        // Load locations untuk filter
-        loadLocations();
-        
-        // Process dan tampilkan showrooms
-        processShowrooms(allShowrooms);
-        
+        const data = await WheelTrack.getJson(DATA_URL);
+        allShowrooms = data.map(s => ({
+          nama: s.nama?.value || '',
+          merek: (s.merek?.value || '').trim(),
+          lokasi: s.lokasi?.value || '',
+          rating: s.rating?.value || '-',
+          status: openStatus(s.jamOperasional?.value),
+          coordinates: s.coordinates,
+          distance: null,
+        }));
+        updateDistances();
+        applyFilters();
       } catch (error) {
-        console.error('Error loading showrooms:', error);
-        document.getElementById('listLoading').style.display = 'none';
-        document.getElementById('listEmpty').style.display = 'block';
+        console.error('Gagal memuat showroom:', error);
+        el('mapCounter').textContent = 'Gagal memuat';
+        el('listEmptyText').textContent = error.message;
+        showListState('listEmpty');
       }
     }
 
     async function loadLocations() {
       try {
-        const response = await fetch(LOC_URL);
-        const locations = await response.json();
-        
-        const select = document.getElementById('locationFilter');
-        locations.forEach(loc => {
-          const option = document.createElement('option');
-          option.value = loc;
-          option.textContent = loc;
-          select.appendChild(option);
-        });
+        const locations = await WheelTrack.getJson(LOC_URL);
+        locations.forEach(loc => el('locationFilter').add(new Option(loc, loc)));
       } catch (error) {
-        console.error('Error loading locations:', error);
+        console.error('Gagal memuat lokasi:', error);
       }
     }
 
-    async function processShowrooms(showrooms) {
-      // Clear existing markers
-      markers.forEach(marker => marker.setMap(null));
-      markers = [];
-      infoWindows.forEach(iw => iw.close());
-      infoWindows = [];
-
-      const geocoder = new google.maps.Geocoder();
-      const promises = [];
-
-      for (let showroom of showrooms) {
-        const nama = showroom.nama?.value || '';
-        const alamat = showroom.alamat?.value || '';
-        const lokasi = showroom.lokasi?.value || '';
-        const merek = showroom.merek?.value || '';
-        const rating = showroom.rating?.value || '-';
-        const jamOperasional = showroom.jamOperasional?.value || '';
-        
-        const fullAddress = `${alamat}, ${lokasi}, Sumatera Utara, Indonesia`;
-
-        const promise = new Promise((resolve) => {
-          geocoder.geocode({ 
-            address: fullAddress,
-            componentRestrictions: {
-              country: 'ID',
-              administrativeArea: 'Sumatera Utara'
-            }
-          }, (results, status) => {
-            if (status === 'OK' && results[0]) {
-              const location = results[0].geometry.location;
-              
-              showroom.coordinates = {
-                lat: location.lat(),
-                lng: location.lng()
-              };
-
-              // Calculate distance if user location available
-              if (userLocation) {
-                const distance = google.maps.geometry.spherical.computeDistanceBetween(
-                  new google.maps.LatLng(userLocation.lat, userLocation.lng),
-                  location
-                );
-                showroom.distance = distance / 1000; // Convert to km
-              }
-
-              // Determine open/close status
-              showroom.status = getShowroomStatus(jamOperasional);
-
-              // Create marker
-              createMarker(showroom);
-            }
-            resolve();
-          });
-        });
-
-        promises.push(promise);
-      }
-
-      await Promise.all(promises);
-
-      filteredShowrooms = showrooms.filter(s => s.coordinates);
-      
-      // Update UI
-      updateShowroomList(filteredShowrooms);
-      document.getElementById('mapCounter').textContent = `${filteredShowrooms.length} Showroom`;
-    }
-
-    function getShowroomStatus(jamOperasional) {
-      if (!jamOperasional || jamOperasional === 'Tidak tersedia') {
-        return { status: 'unknown', text: 'Tidak diketahui', class: 'status-closed' };
-      }
-
-      const now = new Date();
-      const currentHour = now.getHours();
-      const currentMinute = now.getMinutes();
-      const currentTime = currentHour * 60 + currentMinute;
-
-      // Parse jam operasional (format: "08.00-18.00" atau "08:00-18:00")
-      const match = jamOperasional.match(/(\d{2})[\.:](\d{2})\s*-\s*(\d{2})[\.:](\d{2})/);
-      
-      if (match) {
-        const openHour = parseInt(match[1]);
-        const openMinute = parseInt(match[2]);
-        const closeHour = parseInt(match[3]);
-        const closeMinute = parseInt(match[4]);
-
-        const openTime = openHour * 60 + openMinute;
-        const closeTime = closeHour * 60 + closeMinute;
-
-        if (currentTime >= openTime && currentTime < closeTime) {
-          // Check if closing soon (within 1 hour)
-          if (closeTime - currentTime <= 60) {
-            return { status: 'closing-soon', text: 'Segera Tutup', class: 'status-closing-soon' };
-          }
-          return { status: 'open', text: 'Buka', class: 'status-open' };
-        } else {
-          return { status: 'closed', text: 'Tutup', class: 'status-closed' };
-        }
-      }
-
-      return { status: 'unknown', text: 'Tidak diketahui', class: 'status-closed' };
-    }
-
-    function createMarker(showroom) {
-      const nama = showroom.nama?.value || '';
-      const merek = showroom.merek?.value || '';
-      const rating = showroom.rating?.value || '-';
-      const status = showroom.status || {};
-
-      // Marker color based on status
-      let markerIcon = 'http://maps.google.com/mapfiles/ms/icons/red-dot.png';
-      if (status.status === 'open') {
-        markerIcon = 'http://maps.google.com/mapfiles/ms/icons/green-dot.png';
-      } else if (status.status === 'closing-soon') {
-        markerIcon = 'http://maps.google.com/mapfiles/ms/icons/yellow-dot.png';
-      }
-
-      const marker = new google.maps.Marker({
-        position: showroom.coordinates,
-        map: map,
-        title: nama,
-        icon: {
-          url: markerIcon,
-          scaledSize: new google.maps.Size(40, 40)
-        }
+    function showListState(visible) {
+      ['listLoading', 'listEmpty', 'showroomList'].forEach(id => {
+        el(id).style.display = id === visible ? 'block' : 'none';
       });
+    }
 
-      const infoWindow = new google.maps.InfoWindow({
-        content: `
-          <div style="padding: 12px; max-width: 280px; font-family: 'Poppins', sans-serif;">
-            <h3 style="font-weight: 700; color: #DC2626; margin-bottom: 8px; font-size: 16px;">${nama}</h3>
-            <p style="color: #6B7280; margin-bottom: 6px; font-size: 13px;">
-              <i class="fas fa-tag" style="color: #DC2626; margin-right: 6px;"></i>${merek}
-            </p>
-            <p style="color: #6B7280; margin-bottom: 6px; font-size: 13px;">
-              <i class="fas fa-star" style="color: #FBBF24; margin-right: 6px;"></i>${rating} / 5.0
-            </p>
-            <div style="margin: 8px 0;">
-              <span style="padding: 4px 10px; background: ${status.status === 'open' ? '#DEF7EC' : status.status === 'closing-soon' ? '#FEF3C7' : '#FDE8E8'}; color: ${status.status === 'open' ? '#03543F' : status.status === 'closing-soon' ? '#92400E' : '#991B1B'}; border-radius: 12px; font-size: 11px; font-weight: 600;">
-                ${status.text}
-              </span>
-            </div>
-            ${showroom.distance ? `<p style="color: #059669; font-weight: 600; margin-top: 8px; font-size: 13px;">
-              <i class="fas fa-location-arrow" style="margin-right: 6px;"></i>${showroom.distance.toFixed(2)} km dari Anda
-            </p>` : ''}
-            <a href="{{ url('/maps/showroom') }}?nama=${encodeURIComponent(nama)}" 
+    function popupHtml(s) {
+      return `
+        <div style="padding: 6px; max-width: 280px; font-family: 'Poppins', sans-serif;">
+          <h3 style="font-weight: 700; color: #DC2626; margin-bottom: 8px; font-size: 16px;">${escapeHtml(s.nama)}</h3>
+          <p style="color: #6B7280; margin: 0 0 6px; font-size: 13px;">
+            <i class="fas fa-tag" style="color: #DC2626; margin-right: 6px;"></i>${escapeHtml(s.merek)}
+          </p>
+          <p style="color: #6B7280; margin: 0 0 6px; font-size: 13px;">
+            <i class="fas fa-star" style="color: #FBBF24; margin-right: 6px;"></i>${escapeHtml(s.rating)} / 5,0
+          </p>
+          <span class="status-badge status-${s.status.status}">${s.status.text}</span>
+          ${s.distance != null ? `<p style="color: #059669; font-weight: 600; margin: 8px 0 0; font-size: 13px;">
+            <i class="fas fa-location-arrow" style="margin-right: 6px;"></i>${s.distance.toFixed(2)} km dari Anda
+          </p>` : ''}
+          <div>
+            <a href="${ROUTE_PAGE}?nama=${encodeURIComponent(s.nama)}"
                style="display: inline-block; margin-top: 10px; padding: 8px 16px; background: linear-gradient(to right, #DC2626, #991B1B); color: white; text-decoration: none; border-radius: 8px; font-weight: 600; font-size: 13px;">
               <i class="fas fa-route" style="margin-right: 6px;"></i>Lihat Rute
             </a>
           </div>
-        `
-      });
-
-      marker.addListener('click', () => {
-        // Close all other info windows
-        allShowrooms.forEach(s => {
-          if (s.infoWindow) s.infoWindow.close();
-        });
-        infoWindow.open(map, marker);
-      });
-
-      // Store marker and infoWindow in showroom object
-      showroom.marker = marker;
-      showroom.infoWindow = infoWindow;
-      
-      markers.push(marker);
-      infoWindows.push(infoWindow);
+        </div>`;
     }
 
-    function updateShowroomList(showrooms) {
-      const listDiv = document.getElementById('showroomList');
-      listDiv.innerHTML = '';
+    function focusShowroom(s, zoom = 16) {
+      if (!s.marker) return;
+      map.setView(s.coordinates, zoom);
+      map.openPopup(s.marker);
+    }
 
-      if (showrooms.length === 0) {
-        document.getElementById('listLoading').style.display = 'none';
-        document.getElementById('listEmpty').style.display = 'block';
-        document.getElementById('showroomList').style.display = 'none';
-        return;
-      }
+    function updateShowroomList() {
+      if (allShowrooms.length === 0) return;
+      sortFiltered();
 
-      document.getElementById('listLoading').style.display = 'none';
-      document.getElementById('listEmpty').style.display = 'none';
-      document.getElementById('showroomList').style.display = 'block';
-
-      showrooms.forEach((showroom, index) => {
-        const nama = showroom.nama?.value || '';
-        const merek = showroom.merek?.value || '';
-        const lokasi = showroom.lokasi?.value || '';
-        const rating = showroom.rating?.value || '-';
-        const status = showroom.status || {};
-        
+      const list = el('showroomList');
+      list.replaceChildren(...filteredShowrooms.map(s => {
         const card = document.createElement('div');
         card.className = 'showroom-card bg-white border-2 border-gray-200 rounded-xl p-4 hover:border-red-400';
-        card.onclick = () => {
-          if (showroom.marker && showroom.infoWindow) {
-            map.setCenter(showroom.coordinates);
-            map.setZoom(16);
-            // Close all other info windows first
-            allShowrooms.forEach(s => {
-              if (s.infoWindow) s.infoWindow.close();
-            });
-            // Open the correct info window for this specific showroom
-            showroom.infoWindow.open(map, showroom.marker);
-          }
-        };
-
+        card.onclick = () => focusShowroom(s);
         card.innerHTML = `
           <div class="flex items-start gap-3">
             <div class="flex-shrink-0">
@@ -572,200 +367,148 @@
               </div>
             </div>
             <div class="flex-1 min-w-0">
-              <h3 class="font-bold text-gray-900 text-sm mb-1 truncate">${nama}</h3>
-              <p class="text-xs text-gray-600 mb-2">${merek} • ${lokasi}</p>
+              <h3 class="font-bold text-gray-900 text-sm mb-1 truncate" title="${escapeHtml(s.nama)}">${escapeHtml(s.nama)}</h3>
+              <p class="text-xs text-gray-600 mb-2">${escapeHtml(s.merek)} • ${escapeHtml(s.lokasi)}</p>
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-1">
                   <i class="fas fa-star text-yellow-500 text-xs"></i>
-                  <span class="text-xs font-semibold text-gray-700">${rating}</span>
+                  <span class="text-xs font-semibold text-gray-700">${escapeHtml(s.rating)}</span>
                 </div>
-                <span class="status-badge ${status.class}">${status.text}</span>
+                <span class="status-badge status-${s.status.status}">${s.status.text}</span>
               </div>
-              ${showroom.distance ? `
-                <p class="text-xs text-green-600 font-semibold mt-2">
-                  <i class="fas fa-location-arrow mr-1"></i>${showroom.distance.toFixed(2)} km
-                </p>
-              ` : ''}
+              ${s.distance != null ? `<p class="text-xs text-green-600 font-semibold mt-2">
+                <i class="fas fa-location-arrow mr-1"></i>${s.distance.toFixed(2)} km
+              </p>` : ''}
+              ${s.coordinates ? '' : '<p class="text-xs text-gray-400 mt-2">Titik peta belum tersedia</p>'}
             </div>
-          </div>
-        `;
+          </div>`;
+        return card;
+      }));
 
-        listDiv.appendChild(card);
-      });
+      if (filteredShowrooms.length === 0) el('listEmptyText').textContent = 'Tidak ada showroom ditemukan';
+      showListState(filteredShowrooms.length ? 'showroomList' : 'listEmpty');
     }
 
-    // Filter & Sort Functions
-    function applyFilters() {
-      const searchTerm = document.getElementById('searchInput').value.toLowerCase();
-      const locationFilter = document.getElementById('locationFilter').value;
-      const statusFilter = document.getElementById('statusFilter').value;
-
-      filteredShowrooms = allShowrooms.filter(showroom => {
-        const nama = (showroom.nama?.value || '').toLowerCase();
-        const merek = (showroom.merek?.value || '').toLowerCase();
-        const lokasi = showroom.lokasi?.value || '';
-        const status = showroom.status?.status || '';
-
-        const matchSearch = !searchTerm || nama.includes(searchTerm) || merek.includes(searchTerm);
-        const matchLocation = !locationFilter || lokasi === locationFilter;
-        const matchStatus = !statusFilter || status === statusFilter;
-
-        return matchSearch && matchLocation && matchStatus && showroom.coordinates;
-      });
-
-      updateShowroomList(filteredShowrooms);
-      updateMapMarkers(filteredShowrooms);
-      document.getElementById('mapCounter').textContent = `${filteredShowrooms.length} Showroom`;
-    }
-
-    function updateMapMarkers(showrooms) {
-      // Hide all markers
+    function updateMapMarkers() {
+      map.closePopup();
+      const visible = new Set(filteredShowrooms);
       allShowrooms.forEach(s => {
-        if (s.marker) s.marker.setVisible(false);
-        if (s.infoWindow) s.infoWindow.close();
-      });
-
-      // Show only filtered markers
-      showrooms.forEach((showroom) => {
-        if (showroom.marker) {
-          showroom.marker.setVisible(true);
+        if (visible.has(s) && s.coordinates && !s.marker) {
+          s.marker = map.addMarker({
+            ...s.coordinates, title: s.nama, color: MARKER_COLORS[s.status.status], popup: () => popupHtml(s),
+          });
+        } else if (!visible.has(s) && s.marker) {
+          map.removeMarker(s.marker);
+          s.marker = null;
         }
       });
+      map.fit(filteredShowrooms.filter(s => s.coordinates).map(s => s.coordinates));
+    }
 
-      // Fit bounds to visible markers
-      if (showrooms.length > 0) {
-        const bounds = new google.maps.LatLngBounds();
-        showrooms.forEach(showroom => {
-          if (showroom.coordinates) {
-            bounds.extend(showroom.coordinates);
-          }
-        });
-        map.fitBounds(bounds);
+    function applyFilters() {
+      const term = el('searchInput').value.trim().toLowerCase();
+      const location = el('locationFilter').value;
+      const status = el('statusFilter').value;
+
+      filteredShowrooms = allShowrooms.filter(s =>
+        (!term || s.nama.toLowerCase().includes(term) || s.merek.toLowerCase().includes(term)) &&
+        (!location || s.lokasi === location) &&
+        (!status || s.status.status === status));
+
+      updateShowroomList();
+      updateMapMarkers();
+      el('mapCounter').textContent = `${filteredShowrooms.length} Showroom`;
+    }
+
+    const COMPARE = {
+      nearest: (a, b) => (a.distance ?? Infinity) - (b.distance ?? Infinity) || 0,
+      name: (a, b) => a.nama.localeCompare(b.nama, 'id'),
+      rating: (a, b) => parseRating(b.rating) - parseRating(a.rating),
+    };
+
+    function sortFiltered() {
+      if (currentSort) filteredShowrooms.sort(COMPARE[currentSort]);
+    }
+
+    function setSort(type) {
+      currentSort = type;
+      const buttons = { nearest: 'sortNearest', name: 'sortName', rating: 'sortRating' };
+      Object.entries(buttons).forEach(([key, id]) => el(id).classList.toggle('active', key === type));
+      updateShowroomList();
+      el('showroomList').scrollTop = 0;
+    }
+
+    async function requireUserLocation() {
+      if (userLocation) return true;
+      try {
+        await locateUser();
+        return true;
+      } catch (error) {
+        // GPS tidak bisa dipakai: beri pilihan mengetik alamat
+        const address = prompt(`${error.message}\n\nAtau ketik alamat Anda sekarang:`)?.trim();
+        if (!address) return false;
+        try {
+          setUserLocation(await WheelTrack.geocode({ alamat: address }));
+          return true;
+        } catch {
+          alert('Alamat tidak ditemukan di Sumatera Utara. Coba alamat yang lebih spesifik.');
+          return false;
+        }
       }
     }
 
-    function sortShowrooms(type) {
-      // Remove active class from all sort buttons
-      document.querySelectorAll('.filter-chip').forEach(btn => btn.classList.remove('active'));
-
-      if (type === 'nearest') {
-        if (!userLocation) {
-          alert('Lokasi Anda belum tersedia. Mohon izinkan akses lokasi.');
-          return;
+    // Tombol menampilkan proses sampai lokasi dan data showroom siap
+    async function whenLocated(button, action) {
+      const label = button.innerHTML;
+      button.disabled = true;
+      button.innerHTML = '<i class="fas fa-spinner fa-spin mr-2"></i>Mencari lokasi...';
+      try {
+        if (await requireUserLocation()) {
+          await showroomsReady;
+          action();
         }
-        document.getElementById('sortNearest').classList.add('active');
-        filteredShowrooms.sort((a, b) => (a.distance || Infinity) - (b.distance || Infinity));
-      } else if (type === 'name') {
-        document.getElementById('sortName').classList.add('active');
-        filteredShowrooms.sort((a, b) => {
-          const nameA = a.nama?.value || '';
-          const nameB = b.nama?.value || '';
-          return nameA.localeCompare(nameB);
-        });
-      } else if (type === 'rating') {
-        document.getElementById('sortRating').classList.add('active');
-        filteredShowrooms.sort((a, b) => {
-          const ratingA = parseFloat(a.rating?.value || 0);
-          const ratingB = parseFloat(b.rating?.value || 0);
-          return ratingB - ratingA;
-        });
+      } finally {
+        button.disabled = false;
+        button.innerHTML = label;
       }
-
-      updateShowroomList(filteredShowrooms);
     }
 
     // Event Listeners
-    document.getElementById('searchInput').addEventListener('input', applyFilters);
-    document.getElementById('locationFilter').addEventListener('change', applyFilters);
-    document.getElementById('statusFilter').addEventListener('change', applyFilters);
+    el('searchInput').addEventListener('input', applyFilters);
+    el('locationFilter').addEventListener('change', applyFilters);
+    el('statusFilter').addEventListener('change', applyFilters);
 
-    document.getElementById('sortNearest').addEventListener('click', () => sortShowrooms('nearest'));
-    document.getElementById('sortName').addEventListener('click', () => sortShowrooms('name'));
-    document.getElementById('sortRating').addEventListener('click', () => sortShowrooms('rating'));
+    el('sortName').addEventListener('click', () => setSort('name'));
+    el('sortRating').addEventListener('click', () => setSort('rating'));
+    el('sortNearest').addEventListener('click', e => whenLocated(e.currentTarget, () => setSort('nearest')));
 
-    document.getElementById('findNearestBtn').addEventListener('click', () => {
-      if (!userLocation) {
-        // Try to get user location first
-        getUserLocation();
-        
-        setTimeout(() => {
-          if (!userLocation) {
-            alert('⚠️ Lokasi Anda belum tersedia.\n\nMohon izinkan akses lokasi di browser Anda untuk menggunakan fitur ini.');
-          } else {
-            // Find and show nearest
-            findAndShowNearest();
-          }
-        }, 2000);
-        return;
-      }
-      
-      findAndShowNearest();
-    });
+    el('findNearestBtn').addEventListener('click', e => whenLocated(e.currentTarget, showNearest));
 
-    function findAndShowNearest() {
-      // Sort all showrooms by distance (nearest to farthest)
-      filteredShowrooms.sort((a, b) => (a.distance || Infinity) - (b.distance || Infinity));
-      
-      // Update list to show sorted showrooms
-      updateShowroomList(filteredShowrooms);
-      
-      // Activate nearest sort button
-      document.querySelectorAll('.filter-chip').forEach(btn => btn.classList.remove('active'));
-      document.getElementById('sortNearest').classList.add('active');
-      
-      // Find nearest showroom (first in sorted array)
-      const nearest = filteredShowrooms[0];
+    function showNearest() {
+      setSort('nearest');
 
-      if (nearest && nearest.coordinates) {
-        // Center map on nearest showroom
-        map.setCenter(nearest.coordinates);
-        map.setZoom(14);
-        
-        // Open info window for nearest
-        if (nearest.marker && nearest.infoWindow) {
-          // Close all others first
-          allShowrooms.forEach(s => {
-            if (s.infoWindow) s.infoWindow.close();
-          });
-          nearest.infoWindow.open(map, nearest.marker);
-        }
+      const nearest = filteredShowrooms.find(s => s.marker);
+      if (!nearest) return;
+      focusShowroom(nearest, 14);
 
-        // Highlight first card (nearest)
-        const listDiv = document.getElementById('showroomList');
-        if (listDiv.children.length > 0) {
-          listDiv.children[0].scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-          listDiv.children[0].classList.add('ring-4', 'ring-green-500');
-          setTimeout(() => {
-            listDiv.children[0].classList.remove('ring-4', 'ring-green-500');
-          }, 3000);
-        }
-        
-        // Show notification
-        const nearestDistance = nearest.distance ? nearest.distance.toFixed(2) : '?';
-        const notification = document.createElement('div');
-        notification.innerHTML = `
-          <div style="position: fixed; top: 100px; left: 50%; transform: translateX(-50%); z-index: 9999; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; padding: 16px 24px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); font-family: 'Poppins', sans-serif; animation: slideDown 0.3s ease-out;">
-            <div style="display: flex; align-items: center; gap: 12px;">
-              <i class="fas fa-check-circle" style="font-size: 24px;"></i>
-              <div>
-                <div style="font-weight: 700; font-size: 16px;">Showroom Diurutkan!</div>
-                <div style="font-size: 13px; opacity: 0.9;">Terdekat: ${nearestDistance} km • Total: ${filteredShowrooms.length} showroom</div>
-              </div>
-            </div>
-          </div>
-        `;
-        document.body.appendChild(notification);
-        setTimeout(() => {
-          notification.style.transition = 'opacity 0.3s';
-          notification.style.opacity = '0';
-          setTimeout(() => notification.remove(), 300);
-        }, 3000);
-      }
+      const card = el('showroomList').children[0];
+      card.classList.add('ring-4', 'ring-green-500');
+      setTimeout(() => card.classList.remove('ring-4', 'ring-green-500'), 3000);
+
+      showNotification('Showroom diurutkan', `Terdekat: ${nearest.distance.toFixed(2)} km • Total: ${filteredShowrooms.length} showroom`);
+    }
+
+    function showNotification(title, text) {
+      const box = document.createElement('div');
+      box.innerHTML = `
+        <div style="position: fixed; top: 100px; left: 50%; transform: translateX(-50%); z-index: 9999; background: linear-gradient(135deg, #10b981 0%, #059669 100%); color: white; padding: 16px 24px; border-radius: 12px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); animation: slideDown 0.3s ease-out;">
+          <div style="font-weight: 700; font-size: 16px;">${title}</div>
+          <div style="font-size: 13px; opacity: 0.9;">${text}</div>
+        </div>`;
+      document.body.appendChild(box);
+      setTimeout(() => box.remove(), 3500);
     }
   </script>
-
-  <!-- Load Google Maps API after initMap is defined -->
-  <script src="https://maps.googleapis.com/maps/api/js?key={{ config('maps.google_api_key') }}&callback=initMap&libraries=places,geometry" async defer></script>
 
 </body>
 </html>

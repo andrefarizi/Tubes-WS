@@ -25,10 +25,12 @@ Route::get('/showroom/detail', [DetailShowroomController::class, 'getDetail'])->
 Route::get('/maps', [MapsController::class, 'index'])->name('maps.index');
 Route::get('/maps/showroom', [MapsController::class, 'showroomDetail'])->name('maps.showroom');
 
-// Test route untuk debug Google Maps API
-Route::get('/test-maps', function () {
-    return view('test-maps');
-})->name('test.maps');
+// Data untuk peta: koordinat & rute dihitung di server lalu di-cache
+Route::middleware('throttle:60,1')->group(function () {
+    Route::get('/maps/data', [MapsController::class, 'showrooms'])->name('maps.data');
+    Route::get('/maps/geocode', [MapsController::class, 'geocode'])->name('maps.geocode');
+    Route::get('/maps/route', [MapsController::class, 'route'])->name('maps.route');
+});
 
 // Helper untuk extract dan verify koordinat showroom
 Route::get('/koordinat-helper', function () {
